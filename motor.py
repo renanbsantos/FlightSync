@@ -19,19 +19,40 @@ from resolve_xml import probe, projects
 EXT = {".mov", ".mp4", ".avi", ".mkv", ".mts", ".m4v", ".ts"}
 
 
+def chapter(p):
+    """(series, recording, chapter) for chaptered camera files, else None.
+
+    DJI numbers chapters sequentially (DJI_0001, DJI_0002). GoPro keeps the
+    recording number and counts chapters: GOPR0501, GP010501, GP020501 (older
+    models) or GX010501, GX020501 / GH010501 (HEVC and newer models)."""
+    name = p.stem.upper()
+    if name.startswith("DJI_") and name[4:].isdigit():
+        return "DJI", 0, int(name[4:])
+    if name.startswith("GOPR") and name[4:].isdigit() and len(name)==8:
+        return "GP", int(name[4:]), 0
+    if len(name)==8 and name[:2] in ("GP","GX","GH") and name[2:].isdigit():
+        return name[:2], int(name[4:]), int(name[2:4])
+    return None
+
+
+def order(p):
+    key = chapter(p)
+    return (str(p.parent), *(key or ("", 0, 0)), p.name)
+
+
 def groups(hd):
     # Merge only sequential camera chapters with contiguous timestamps.
     result = []
     previous_end = None
-    for p in sorted(hd):
+    for p in sorted(hd, key=order):
         with av.open(str(p)) as source:
             stamp = source.metadata.get("creation_time")
         start = datetime.fromisoformat(stamp).timestamp() if stamp else None
         previous = result[-1][-1] if result else None
+        current, last = chapter(p), previous and chapter(previous)
         if (previous and previous_end and start and abs(start-previous_end)<1.1
-                and p.parent==previous.parent and p.stem.startswith("DJI_")
-                and p.stem[4:].isdigit() and previous.stem[4:].isdigit()
-                and int(p.stem[4:])==int(previous.stem[4:])+1):
+                and p.parent==previous.parent and current and last
+                and current[:2]==last[:2] and current[2]==last[2]+1):
             result[-1].append(p)
         else:
             result.append([p])
