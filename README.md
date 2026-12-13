@@ -12,7 +12,7 @@ FlightSync matches FPV flights across a batch of action camera recordings and go
 
 Choose **English** or **Português (Brasil)** in the top-right corner. FlightSync uses your system language on first launch and remembers your selection. Switching languages keeps your selected files, camera, layout and aspect ratio.
 
-1. Download [FlightSync.exe for Windows x64](https://github.com/renanbsantos/FlightSync/releases/download/v0.3.0-beta/FlightSync.exe) from the [v0.3.0 Beta release](https://github.com/renanbsantos/FlightSync/releases/tag/v0.3.0-beta). [Verify the download](#verify-a-download) and run the executable. No Python installation is required. To run from source, follow the [development instructions](#development).
+1. Download [FlightSync.exe for Windows x64](https://github.com/renanbsantos/FlightSync/releases/download/v0.3.1-beta/FlightSync.exe) from the [v0.3.1 Beta release](https://github.com/renanbsantos/FlightSync/releases/tag/v0.3.1-beta). [Verify the download](#verify-a-download) and run the executable. No Python installation is required. To run from source, follow the [development instructions](#development).
 2. Select the drone’s action camera footage and the second camera’s recordings. Choose individual files (**Videos**) or one folder (**Folder**) per camera. FlightSync skips subfolders.
 3. Choose **DVR** to match footage by visual similarity or **Stickcam** to match by shared audio. Select a layout, aspect ratio and output folder, then click **Create projects**.
 4. In DaVinci Resolve, choose **File → Import → Timeline**. Select the session FCPXML or a single flight’s FCPXML. Keep media import and sizing information enabled. If prompted, select the resolution that matches your chosen format.
@@ -26,7 +26,7 @@ The FlightSync script for Resolve opens the FlightSync window from Resolve's men
 ### Install once
 
 1. Copy `FlightSync.exe` to `%LOCALAPPDATA%\Programs\FlightSync\`. FlightSync also finds the executable in your **Downloads** or **Desktop** folder.
-2. Download [`resolve/FlightSync.lua`](resolve/FlightSync.lua) and copy it to `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\`.
+2. Download [FlightSync.lua](https://github.com/renanbsantos/FlightSync/releases/download/v0.3.1-beta/FlightSync.lua) from the same release and copy it to `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\`.
 3. Restart DaVinci Resolve.
 
 In PowerShell, from the folder that contains both downloaded files:
@@ -87,7 +87,7 @@ gh attestation verify .\FlightSync.exe --repo renanbsantos/FlightSync --signer-w
 Get-FileHash .\FlightSync.exe -Algorithm SHA256
 ```
 
-Compare the hash with `SHA256SUMS.txt`. The attestation identifies the build workflow and source commit. The executable does not have a Windows Authenticode signature, so SmartScreen may still show a warning.
+Repeat both commands for `FlightSync.lua` if you use the Resolve script. Compare the hashes with `SHA256SUMS.txt`. The attestation identifies the build workflow and source commit. The executable does not have a Windows Authenticode signature, so SmartScreen may still show a warning.
 
 ## Development
 

@@ -31,14 +31,19 @@ jobs:
         run: |
           $proc = Start-Process -FilePath .\dist\FlightSync.exe -ArgumentList '--check' -WindowStyle Hidden -PassThru
           if (!$proc.WaitForExit(90000) -or $proc.ExitCode -ne 0) { throw "Application startup failed" }
-          $hash = (Get-FileHash .\dist\FlightSync.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  FlightSync.exe" | Set-Content .\dist\SHA256SUMS.txt -Encoding ascii
-          "FlightSync.exe SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+          Copy-Item .\resolve\FlightSync.lua .\dist\FlightSync.lua
+          $sums = foreach ($name in 'FlightSync.exe', 'FlightSync.lua') {
+            $hash = (Get-FileHash ".\dist\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$name SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+            "$hash  $name"
+          }
+          $sums | Set-Content .\dist\SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FlightSync-Windows-x64
           path: |
             dist/FlightSync.exe
+            dist/FlightSync.lua
             dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -58,7 +63,9 @@ jobs:
       - run: sha256sum --check SHA256SUMS.txt
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: FlightSync.exe
+          subject-path: |
+            FlightSync.exe
+            FlightSync.lua
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -77,6 +84,7 @@ jobs:
         run: |
           sha256sum --check SHA256SUMS.txt
           gh attestation verify FlightSync.exe --repo "$GITHUB_REPOSITORY"
+          gh attestation verify FlightSync.lua --repo "$GITHUB_REPOSITORY"
           title="FlightSync $GITHUB_REF_NAME"
           credit='**Inspired by [FPV Sync](https://github.com/platy4/fpv-sync) by [platy4](https://github.com/platy4).** Thank you, platy4, for the original Premiere Pro workflow.'
           options=(--notes "$credit" --generate-notes)
@@ -84,10 +92,12 @@ jobs:
             title="FlightSync ${GITHUB_REF_NAME%-beta} Beta"
             options=(--prerelease --notes "$credit
 
-          Download FlightSync.exe below for Windows x64. No installer or Python required.
+          Download FlightSync.exe below for Windows x64. No installer or Python required. To start FlightSync from DaVinci Resolve and import timelines automatically, also download FlightSync.lua and follow the README section \"Use from DaVinci Resolve\". It works in the free version of Resolve.
+
+          Timelines made with v0.3.0 or earlier can drift out of sync in Resolve. Create them again with this version.
 
           Match action camera footage with DVR or stickcam recordings and export editable DaVinci Resolve timelines. Choose picture-in-picture, stacked, side-by-side or sync-only layouts in English or Brazilian Portuguese.
 
           This beta is built by GitHub Actions. See the README for verification instructions. The executable has no Windows Authenticode signature. Check sync and framing in Resolve before exporting.")
           fi
-          gh release create "$GITHUB_REF_NAME" FlightSync.exe SHA256SUMS.txt --verify-tag --repo "$GITHUB_REPOSITORY" --title "$title" "${options[@]}"
+          gh release create "$GITHUB_REF_NAME" FlightSync.exe FlightSync.lua SHA256SUMS.txt --verify-tag --repo "$GITHUB_REPOSITORY" --title "$title" "${options[@]}"
