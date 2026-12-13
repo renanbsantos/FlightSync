@@ -10,9 +10,20 @@ from layouts import SIZES, MODES, geometry
 from motor import run, EXT
 
 
-def window():
+def timelines(out):
+    """FCPXML files of a result, whole-session timelines first, then one per flight."""
+    return sorted(Path(out).rglob("*.fcpxml"), key=lambda p: (len(p.relative_to(out).parts), str(p)))
+
+
+def write_result(path, out, n, left):
+    """Tell the Resolve script which timelines to import."""
+    lines = [f"FILE {p}" for p in timelines(out)] + [f"DONE {n} {left} {out}"]
+    Path(path).write_text("\n".join(lines)+"\n", encoding="utf-8")
+
+
+def window(resolve_result=None):
     root=tk.Tk()
-    root.title("FlightSync v0.3.0 Beta  •  DaVinci Resolve")
+    root.title("FlightSync v0.3.1 Beta  •  DaVinci Resolve")
     root.geometry("716x680")
     root.minsize(655,635)
     style=ttk.Style()
@@ -39,7 +50,7 @@ def window():
     buttons=[]
     paths=[tk.StringVar(value="Nenhum vídeo selecionado") for _ in selections]
     destination=tk.StringVar(value=str(Path.home()))
-    status=tk.StringVar(value="Os vídeos ficam no computador. Só os projetos e o resumo serão salvos.")
+    status=tk.StringVar(value="Os vídeos ficam no computador. O cache local acelera as próximas análises.")
     events=queue.Queue()
     result=[None]
 
@@ -146,6 +157,11 @@ def window():
                 last_result = (n,left)
                 refresh_status()
                 show.configure(state="normal")
+                if resolve_result:
+                    # Opened from the Resolve script: hand over the timelines and close.
+                    write_result(resolve_result,result[0],n,left)
+                    root.destroy()
+                    return
                 os.startfile(result[0])
             return
         root.after(150,poll)
@@ -184,7 +200,7 @@ def window():
 
     def refresh_status():
         if last_result is None:
-            status.set(tr("Os vídeos ficam no computador. Só os projetos e o resumo serão salvos."))
+            status.set(tr("Os vídeos ficam no computador. O cache local acelera as próximas análises."))
         else:
             n,left = last_result
             status.set(f"Flights: {n} • Unmatched files: {left}. Import the .fcpxml file into Resolve."
@@ -219,8 +235,54 @@ def window():
     return root
 
 
+def cli(argv):
+    """Headless run for the Resolve panel. Progress and results go to a UTF-8 status file,
+    because the windowed executable has no console."""
+    import argparse
+    parser = argparse.ArgumentParser(prog="FlightSync")
+    parser.add_argument("--run", action="store_true")
+    parser.add_argument("--hd", required=True)
+    parser.add_argument("--dvr", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--status", required=True)
+    # ASCII aliases, because the Resolve panel launches through the ANSI code page.
+    aliases = {"Stack": "Empilhado", "Side": "Lado a lado", "Sync": "Só sincronizar", "All": "Todos"}
+    parser.add_argument("--mode", default="PiP", type=lambda m: aliases.get(m, m),
+                        choices=(*MODES, "Todos"))
+    parser.add_argument("--ratio", default="1:1", choices=tuple(SIZES))
+    parser.add_argument("--camera", default="DVR", choices=("DVR", "Stickcam"))
+    parser.add_argument("--language", default="pt", choices=tuple(LANGUAGES.values()))
+    args = parser.parse_args(argv)
+    with open(args.status, "w", encoding="utf-8", newline="\n") as status:
+        def say(kind, text=""):
+            status.write(f"{kind} {text}".rstrip().replace("\n", " ")+"\n")
+            status.flush()
+        try:
+            def videos(folder):
+                path = Path(folder).resolve()
+                files = [path] if path.is_file() else [p for p in path.iterdir() if p.is_file()]
+                return [p for p in files if p.suffix.lower() in EXT]
+            out, n, left = run(videos(args.hd), videos(args.dvr), str(Path(args.out).resolve()), lambda text: say("PROGRESS", text),
+                               args.mode, args.ratio, args.camera, args.language)
+            for path in timelines(out):
+                say("FILE", path)
+            say("DONE", f"{n} {left} {out}")
+        except Exception as e:
+            say("ERROR", e)
+            return 1
+    return 0
+
+
 if __name__=="__main__":
-    gui=window()
+    if "--run" in sys.argv:
+        sys.exit(cli(sys.argv[1:]))
+    # --resolve RESULT: opened by the Resolve script, which imports the timelines afterwards.
+    target = sys.argv[sys.argv.index("--resolve")+1] if "--resolve" in sys.argv[:-1] else None
+    gui=window(target)
+    if target:
+        gui.title(gui.title()+"  •  Resolve")
+        gui.attributes("-topmost",True)
+        gui.after(800,lambda: gui.attributes("-topmost",False))
     if "--check" in sys.argv:
         gui.withdraw()
         gui.update()

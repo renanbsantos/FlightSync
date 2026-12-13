@@ -9,7 +9,7 @@ PREFERENCE = Path(os.environ.get("APPDATA") or Path.home()) / "FlightSync" / "la
 EN = {
     "Sincronize os voos e abra as duas câmeras no DaVinci Resolve.": "Sync your flights and open both camera angles in DaVinci Resolve.",
     "Nenhum vídeo selecionado": "No videos selected",
-    "Os vídeos ficam no computador. Só os projetos e o resumo serão salvos.": "Your videos stay on this computer. Only projects and a summary will be saved.",
+    "Os vídeos ficam no computador. O cache local acelera as próximas análises.": "Videos stay on this computer. A local cache speeds up repeat analysis.",
     "Vídeos": "Videos",
     "Vídeos…": "Videos…",
     "Pasta…": "Folder…",
