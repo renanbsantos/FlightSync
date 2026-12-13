@@ -1,13 +1,30 @@
 import numpy as np
 import av
-from pathlib import Path
+from av.codec.hwaccel import HWAccel, hwdevices_available
 
 
-def signature(path,language="pt"):
+def signature(path,language="pt",accelerate=False):
+    if accelerate:
+        devices = hwdevices_available()
+        for device in ("cuda", "d3d11va"):
+            if device not in devices:
+                continue
+            try:
+                hardware = HWAccel(device, allow_software_fallback=False)
+                return _decode(path, language, hardware)
+            except (av.error.FFmpegError, OSError, RuntimeError, ValueError, NotImplementedError):
+                # Restart from frame zero if hardware decoding fails midstream.
+                continue
+    return _decode(path, language, None)
+
+
+def _decode(path, language, hardware):
+    scaler = av.video.reformatter.VideoReformatter()
     values=[]
-    with av.open(str(path)) as container:
+    with av.open(str(path), hwaccel=hardware) as container:
         stream=container.streams.video[0]
-        stream.thread_type="AUTO"
+        if hardware is None:
+            stream.codec_context.thread_type="AUTO"
         target=0
         origin=None
         for frame in container.decode(stream):
@@ -17,7 +34,7 @@ def signature(path,language="pt"):
                 origin=frame.time
             if frame.time-origin+0.001 < target/15:
                 continue
-            small=frame.reformat(width=32,height=24,format="gray")
+            small=scaler.reformat(frame,width=32,height=24,format="gray",threads=1)
             values.append(small.to_ndarray())
             target+=1
     if not values:
@@ -68,7 +85,10 @@ def verify(x, y, lag):
     slope, intercept = np.polyfit(times[keep],offsets[keep],1)
     if abs(slope)>.003:
         return None
-    return dict(lag=round(float(intercept)), rate=float(1-slope),
+    # offsets = HD-DVR = slope*HD+intercept, so DVR = (HD-intercept/rate)*rate,
+    # the form used by refine and the timeline export.
+    rate = 1-slope
+    return dict(lag=round(float(intercept/rate)), rate=float(rate),
                 verified=[int(t) for t in times[keep]])
 
 

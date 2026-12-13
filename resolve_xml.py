@@ -28,6 +28,17 @@ def time(frames):
     return str(Fraction(frames,60))+"s"
 
 
+def segments(first,last,skip,rate):
+    """Yield continuous runs of normal-speed frames on the 60 fps timeline."""
+    while first < last:
+        start = round((skip+first)*rate)
+        end = first+1
+        while end < last and round((skip+end)*rate)==start+end-first:
+            end += 1
+        yield first,start,end-first
+        first = end
+
+
 def write(folder, jobs, name, mode, ratio, language="pt"):
     xml = ET.Element("fcpxml",version="1.9")
     resources = add(xml,"resources")
@@ -45,7 +56,7 @@ def write(folder, jobs, name, mode, ratio, language="pt"):
             add(spine,"gap",name="Interval" if language=="en" else "Intervalo",offset=time(cursor),start="0s",duration="1s")
             cursor += 60
         length = job["frames"]
-        gap = add(spine,"gap",name=job["folder"],offset=time(cursor),start="0s",duration=time(length))
+        primary = []
         for lane,role in enumerate(("HD","DVR"),1):
             track = job["tracks"][role]
             rate = (track.get("fit") or {}).get("rate",1)
@@ -72,21 +83,33 @@ def write(folder, jobs, name, mode, ratio, language="pt"):
                 count = min(length-pos,available-skip)
                 if count<=0:
                     break
-                clip = add(gap,"asset-clip",ref=refs[path],name=Path(path).name,lane=str(lane),
-                           offset=time(pos),start=time(skip),duration=time(count))
-                if rate!=1:
-                    mapping = add(clip,"timeMap",frameSampling="floor")
-                    for f in (skip,skip+count):
-                        source = min(seconds,Fraction(round(f*rate*1000),60000))
-                        add(mapping,"timept",time=time(f),value=str(source)+"s",interp="linear")
-                placement = geometry(mode,ratio,lane,video)
-                if placement:
-                    x,y,scale=placement
-                    add(clip,"adjust-conform",type="fit")
-                    add(clip,"adjust-transform",position=f"{x:.8f} {y:.8f}",
-                        scale=f"{scale:.9f} {scale:.9f}")
-                if lane==2 and audio:
-                    add(clip,"adjust-volume",amount="-96dB")
+                # Attach DVR clips to the action camera, without timeMap.
+                # Represent clock drift as single-frame trims at normal speed.
+                clips = []
+                if lane == 1:
+                    fps = Fraction(video["r_frame_rate"])
+                    origin = round(Fraction(skip,60)*fps)/fps
+                    clip = add(spine,"asset-clip",ref=refs[path],name=Path(path).name,
+                               offset=time(cursor+pos),start=str(origin)+"s",duration=time(count))
+                    primary.append((pos,pos+count,origin,clip))
+                    clips.append(clip)
+                else:
+                    for begin,end,origin,parent in primary:
+                        first,last = max(begin,pos),min(end,pos+count)
+                        for at,source,nframes in segments(first,last,skip-pos,rate):
+                            offset = origin + Fraction(at-begin,60)
+                            clips.append(add(parent,"asset-clip",ref=refs[path],name=Path(path).name,
+                                             lane="1",offset=str(offset)+"s",start=time(source),
+                                             duration=time(nframes)))
+                for clip in clips:
+                    placement = geometry(mode,ratio,lane,video)
+                    if placement:
+                        x,y,scale=placement
+                        add(clip,"adjust-conform",type="fit")
+                        add(clip,"adjust-transform",position=f"{x:.8f} {y:.8f}",
+                            scale=f"{scale:.9f} {scale:.9f}")
+                    if lane==2 and audio:
+                        add(clip,"adjust-volume",amount="-96dB")
                 pos += count
                 skip = 0
                 if pos==length:
@@ -107,6 +130,8 @@ def projects(folder,jobs,mode="PiP",ratio="1:1",camera="DVR",language="pt"):
             t=j["tracks"][role]
             speed=(t.get("fit") or {}).get("rate",1)
             limit=sum(int(float(Fraction(probe(path)[0]["duration"]))*60/speed) for path in t["files"])
+            if speed != 1:
+                limit -= 1
             j["frames"]=min(j["frames"],limit-t["skip"])
     for layout in (MODES if mode=="Todos" else [mode]):
         label = "Side_by_Side" if language=="en" and layout=="Lado a lado" else MODES[layout]

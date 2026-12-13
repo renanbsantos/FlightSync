@@ -1,3 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+import os
+from signal_cache import cached
+from refine import refine
 from pathlib import Path
 from datetime import datetime
 from fractions import Fraction
@@ -42,23 +47,38 @@ def run(hd,dvr,destination,progress=print,mode="PiP",ratio="1:1",camera="DVR",la
     if not hd or not dvr or hd & dvr:
         raise ValueError(tr("Escolha arquivos diferentes para a câmera e os óculos."))
     done=0
-    def read(p):
+    lock=Lock()
+    def read(p, secondary=False):
         nonlocal done
-        done+=1
-        progress(f"{done}/{len(hd)+len(dvr)}  •  {p.name}")
-        return som.sound(p,language) if camera=="Stickcam" else signature(p,language)
-    sources=[]
-    for group in groups(hd):
-        proxies=[p.with_suffix(".LRF") for p in group]
+        with lock:
+            done+=1
+            progress(f"{done}/{len(hd)+len(dvr)}  •  {p.name}")
         if camera=="Stickcam":
-            sources.append((group,np.concatenate([read(p) for p in group])))
-            continue
-        sources.append((group,np.vstack([read(q if q.exists() else p)
-                                         for p,q in zip(group,proxies)])))
+            return cached(p,"audio",lambda: som.sound(p,language))
+        return cached(p,"scene",lambda: signature(p,language,accelerate=secondary))
+
+    sources=[]
+    # Decode DVR on the GPU alongside CPU decoding of DJI proxies.
+    workers = 2 if camera=="DVR" and (os.cpu_count() or 1)>=8 else 1
+    order = sorted(dvr,key=lambda p:p.stat().st_size,reverse=True)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        second={d:pool.submit(read,d,True) for d in order}
+        try:
+            for group in groups(hd):
+                if camera=="Stickcam":
+                    sources.append((group,np.concatenate([read(p) for p in group])))
+                    continue
+                proxies=[p.with_suffix(".LRF") for p in group]
+                sources.append((group,np.vstack([read(q if q.exists() else p)
+                                                 for p,q in zip(group,proxies)])))
+        except Exception:
+            for task in second.values():
+                task.cancel()
+            raise
     jobs=[]
     used=set()
-    for d in sorted(dvr):
-        y=read(d)
+    for d in sorted(second):
+        y=second[d].result()
         matches=[]
         for group,x in sources:
             if camera=="Stickcam":
@@ -74,6 +94,9 @@ def run(hd,dvr,destination,progress=print,mode="PiP",ratio="1:1",camera="DVR",la
         if len(matches)!=1:
             continue
         group,fit=matches[0]
+        if camera=="DVR":
+            progress(("Checking originals: " if language=="en" else "Conferindo originais: ")+d.name)
+            fit=refine(group,d,fit)
         a,b=max(0,fit["lag"]),max(0,-fit["lag"])
         duration=lambda p: float(Fraction(probe(p)[0]["duration"]))
         n=min(sum(int(duration(p)*60) for p in group)-a,int(duration(d)*60/fit["rate"])-b)
